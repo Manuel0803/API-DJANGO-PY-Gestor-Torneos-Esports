@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 import uuid
 
 from django.conf import settings
 from django.test import TestCase
 import jwt
 
-from apps.identidad.models import Jugador
+from apps.identidad.models import Jugador, SancionAnticheat
 from core.simulador import configurar_estado, reiniciar_estado
 
 
@@ -218,3 +219,129 @@ class IdentidadBloque2Test(TestCase):
         self.assertEqual(datos['gamerTag'], 'NewTag#LAS')
         self.assertEqual(datos['rango'], 'Diamante')
         self.assertFalse(datos['verificado'])
+
+
+class SancionesAnticheatBloque3Test(TestCase):
+    def setUp(self):
+        reiniciar_estado()
+        self.token_organizador = generar_jwt('ORGANIZADOR')
+        self.token_arbitro = generar_jwt('ARBITRO')
+        self.token_capitan = generar_jwt('CAPITAN')
+        self.service_headers = {'HTTP_X_SERVICE_TOKEN': settings.INTERNAL_SERVICE_SECRET}
+        self.jugador = Jugador.objects.create(
+            gamer_tag='CheaterTest#LAS',
+            juego='Valorant',
+            region='LAS',
+            rango='Radiante',
+            verificado=True,
+        )
+
+    def tearDown(self):
+        reiniciar_estado()
+
+    def test_sanciones_requieren_jwt_organizador_o_arbitro(self):
+        sin_token = self.client.post(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            data={'motivo': 'Aimbot', 'severidad': 'ALTA'},
+            content_type='application/json',
+        )
+        self.assertEqual(sin_token.status_code, 401)
+
+        capitan_post = self.client.post(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            data={'motivo': 'Aimbot', 'severidad': 'ALTA'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_capitan}',
+        )
+        self.assertEqual(capitan_post.status_code, 403)
+
+        capitan_delete = self.client.delete(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_capitan}',
+        )
+        self.assertEqual(capitan_delete.status_code, 403)
+
+    @patch('apps.identidad.views.notificar_evento_express')
+    def test_aplicar_y_levantar_sancion_bloquea_y_restaura_en_verificar(self, mock_notificar):
+        mock_notificar.return_value = {'enviado': True, 'status': 202}
+
+        creada = self.client.post(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            data={'motivo': 'Uso de software no autorizado', 'severidad': 'PERMANENTE'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_arbitro}',
+        )
+        self.assertEqual(creada.status_code, 201)
+        datos_sancion = creada.json()
+        self.assertEqual(datos_sancion['severidad'], 'PERMANENTE')
+        self.assertTrue(datos_sancion['activa'])
+        self.assertEqual(datos_sancion['notificacionExpress'], {'enviado': True, 'status': 202})
+
+        mock_notificar.assert_called_once()
+        tipo_enviado, payload_enviado = mock_notificar.call_args[0]
+        self.assertEqual(tipo_enviado, 'SANCION_ANTICHEAT')
+        self.assertEqual(payload_enviado['accion'], 'APLICADA')
+        self.assertEqual(payload_enviado['jugadorId'], str(self.jugador.id))
+
+        verificar_bloqueado = self.client.post(
+            '/identidad/verificar',
+            data={'jugadoresIds': [str(self.jugador.id)]},
+            content_type='application/json',
+            **self.service_headers,
+        )
+        self.assertEqual(verificar_bloqueado.status_code, 200)
+        self.assertEqual(verificar_bloqueado.json(), {'invalidos': [str(self.jugador.id)]})
+
+        detalle_bloqueado = self.client.get(f'/api/jugadores/{self.jugador.id}')
+        self.assertFalse(detalle_bloqueado.json()['habilitado'])
+        self.assertEqual(len(detalle_bloqueado.json()['sancionesActivas']), 1)
+
+        mock_notificar.reset_mock()
+        levantada = self.client.delete(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_organizador}',
+        )
+        self.assertEqual(levantada.status_code, 200)
+        self.assertEqual(levantada.json()['sancionesLevantadas'], 1)
+        self.assertTrue(levantada.json()['habilitado'])
+
+        mock_notificar.assert_called_once()
+        tipo_lev, payload_lev = mock_notificar.call_args[0]
+        self.assertEqual(tipo_lev, 'SANCION_ANTICHEAT')
+        self.assertEqual(payload_lev['accion'], 'LEVANTADA')
+        self.assertEqual(payload_lev['sancionesLevantadas'], 1)
+
+        verificar_restaurado = self.client.post(
+            '/identidad/verificar',
+            data={'jugadoresIds': [str(self.jugador.id)]},
+            content_type='application/json',
+            **self.service_headers,
+        )
+        self.assertEqual(verificar_restaurado.status_code, 200)
+        self.assertEqual(verificar_restaurado.json(), {'invalidos': []})
+        self.assertEqual(SancionAnticheat.objects.filter(activa=True).count(), 0)
+
+    def test_aplicar_sancion_valida_datos_y_jugador_inexistente(self):
+        motivo_vacio = self.client.post(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            data={'motivo': '', 'severidad': 'ALTA'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_arbitro}',
+        )
+        self.assertEqual(motivo_vacio.status_code, 400)
+
+        severidad_invalida = self.client.post(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            data={'motivo': 'Wallhack', 'severidad': 'EXTREMA'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_arbitro}',
+        )
+        self.assertEqual(severidad_invalida.status_code, 400)
+
+        inexistente = self.client.post(
+            f'/api/jugadores/{uuid.uuid4()}/sanciones',
+            data={'motivo': 'Wallhack', 'severidad': 'ALTA'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_arbitro}',
+        )
+        self.assertEqual(inexistente.status_code, 404)
