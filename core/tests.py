@@ -1,15 +1,20 @@
 from datetime import datetime, timedelta, timezone
+import json
 from unittest.mock import MagicMock, patch
 
+from asgiref.sync import async_to_sync
+from channels.testing import WebsocketCommunicator
 from django.conf import settings
 from django.http import JsonResponse
 from django.test import RequestFactory, SimpleTestCase, override_settings
 import jwt
 import requests
 
+from core.asgi import application as asgi_application
 from core.auth import requiere_token_servicio
 from core.express_client import notificar_evento_express
 from core.simulador import configurar_estado, evaluar_simulacion, reiniciar_estado
+from core.ws import GRUPO_EVENTOS_TORNEOS, emitir_evento_ws
 
 
 def generar_jwt(
@@ -180,4 +185,58 @@ class CoreEndpointsTest(SimpleTestCase):
         self.assertEqual(
             resultado,
             {'enviado': False, 'motivo': 'sincronizacion_deshabilitada'},
+        )
+
+
+class WebSocketEventosTest(SimpleTestCase):
+    def test_websocket_conexion_ping_y_broadcast(self):
+        async def flujo_ws():
+            communicator = WebsocketCommunicator(
+                asgi_application,
+                '/ws/torneos/eventos/',
+            )
+            conectado, _ = await communicator.connect()
+            self.assertTrue(conectado)
+
+            bienvenida = json.loads(await communicator.receive_from())
+            self.assertEqual(
+                bienvenida,
+                {
+                    'evento': 'conexion_establecida',
+                    'datos': {'canal': GRUPO_EVENTOS_TORNEOS},
+                },
+            )
+
+            await communicator.send_to(text_data='ping')
+            pong = json.loads(await communicator.receive_from())
+            self.assertEqual(pong, {'evento': 'pong', 'datos': {}})
+
+            from channels.layers import get_channel_layer
+
+            layer = get_channel_layer()
+            await layer.group_send(
+                GRUPO_EVENTOS_TORNEOS,
+                {
+                    'type': 'evento_torneo',
+                    'payload': {
+                        'evento': 'sancion_anticheat_aplicada',
+                        'datos': {'jugadorId': 'j-99'},
+                    },
+                },
+            )
+            recibido = json.loads(await communicator.receive_from())
+            self.assertEqual(
+                recibido,
+                {
+                    'evento': 'sancion_anticheat_aplicada',
+                    'datos': {'jugadorId': 'j-99'},
+                },
+            )
+            await communicator.disconnect()
+
+        async_to_sync(flujo_ws)()
+
+    def test_emitir_evento_ws_sincrono_retorna_true(self):
+        self.assertTrue(
+            emitir_evento_ws('evidencia_revisada', {'evidenciaId': 'ev-1'})
         )

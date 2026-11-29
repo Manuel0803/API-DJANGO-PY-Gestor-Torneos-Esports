@@ -10,6 +10,7 @@ from apps.identidad.models import Jugador, SancionAnticheat
 from core.auth import error_json, requiere_jwt, requiere_token_servicio
 from core.express_client import notificar_evento_express
 from core.simulador import LATENCIA_TIMEOUT_POR_DEFECTO_MS, evaluar_simulacion
+from core.ws import emitir_evento_ws
 
 SEVERIDADES_VALIDAS = {'BAJA', 'MEDIA', 'ALTA', 'PERMANENTE'}
 
@@ -281,17 +282,16 @@ def _aplicar_sancion(request, identificador):
         activa=True,
     )
 
-    notificacion = notificar_evento_express(
-        'SANCION_ANTICHEAT',
-        {
-            'accion': 'APLICADA',
-            'jugadorId': str(jugador.id),
-            'gamerTag': jugador.gamer_tag,
-            'sancionId': str(sancion.id),
-            'motivo': sancion.motivo,
-            'severidad': sancion.severidad,
-        },
-    )
+    datos_evento = {
+        'accion': 'APLICADA',
+        'jugadorId': str(jugador.id),
+        'gamerTag': jugador.gamer_tag,
+        'sancionId': str(sancion.id),
+        'motivo': sancion.motivo,
+        'severidad': sancion.severidad,
+    }
+    notificacion = notificar_evento_express('SANCION_ANTICHEAT', datos_evento)
+    emitir_evento_ws('sancion_anticheat_aplicada', datos_evento)
 
     respuesta = serializar_sancion(sancion)
     respuesta['notificacionExpress'] = notificacion
@@ -310,15 +310,14 @@ def _levantar_sanciones(request, identificador):
         levantada_en=ahora,
     )
 
-    notificacion = notificar_evento_express(
-        'SANCION_ANTICHEAT',
-        {
-            'accion': 'LEVANTADA',
-            'jugadorId': str(jugador.id),
-            'gamerTag': jugador.gamer_tag,
-            'sancionesLevantadas': cantidad,
-        },
-    )
+    datos_evento = {
+        'accion': 'LEVANTADA',
+        'jugadorId': str(jugador.id),
+        'gamerTag': jugador.gamer_tag,
+        'sancionesLevantadas': cantidad,
+    }
+    notificacion = notificar_evento_express('SANCION_ANTICHEAT', datos_evento)
+    emitir_evento_ws('sancion_anticheat_levantada', datos_evento)
 
     return Response(
         {
