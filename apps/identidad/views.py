@@ -2,12 +2,16 @@ import time
 import uuid
 
 from django.db import IntegrityError
+from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from apps.identidad.models import Jugador
+from apps.identidad.models import Jugador, SancionAnticheat
 from core.auth import error_json, requiere_jwt, requiere_token_servicio
+from core.express_client import notificar_evento_express
 from core.simulador import LATENCIA_TIMEOUT_POR_DEFECTO_MS, evaluar_simulacion
+
+SEVERIDADES_VALIDAS = {'BAJA', 'MEDIA', 'ALTA', 'PERMANENTE'}
 
 
 def _parsear_uuid(valor):
@@ -24,7 +28,22 @@ def _buscar_jugador(identificador):
     return Jugador.objects.filter(gamer_tag__iexact=str(identificador).strip()).first()
 
 
+def serializar_sancion(sancion):
+    return {
+        'id': str(sancion.id),
+        'jugadorId': str(sancion.jugador_id),
+        'motivo': sancion.motivo,
+        'severidad': sancion.severidad,
+        'activa': sancion.activa,
+        'creadaEn': sancion.creada_en.isoformat(),
+        'levantadaEn': sancion.levantada_en.isoformat() if sancion.levantada_en else None,
+    }
+
+
 def serializar_jugador(jugador):
+    sanciones_activas = [
+        serializar_sancion(s) for s in jugador.sanciones.filter(activa=True)
+    ]
     return {
         'id': str(jugador.id),
         'gamerTag': jugador.gamer_tag,
@@ -32,8 +51,14 @@ def serializar_jugador(jugador):
         'region': jugador.region,
         'rango': jugador.rango,
         'verificado': jugador.verificado,
+        'habilitado': jugador.verificado and len(sanciones_activas) == 0,
+        'sancionesActivas': sanciones_activas,
         'creadoEn': jugador.creado_en.isoformat(),
     }
+
+
+def _jugador_inhabilitado(jugador):
+    return (not jugador.verificado) or jugador.sanciones.filter(activa=True).exists()
 
 
 @api_view(['POST'])
@@ -67,18 +92,18 @@ def verificar_identidad(request):
         uuid_valido = _parsear_uuid(valor)
         if uuid_valido is not None:
             jugador = Jugador.objects.filter(id=uuid_valido).first()
-            if jugador is not None and not jugador.verificado:
+            if jugador is not None and _jugador_inhabilitado(jugador):
                 invalidos.append(valor)
         else:
             jugador = Jugador.objects.filter(gamer_tag__iexact=valor).first()
-            if jugador is None or not jugador.verificado:
+            if jugador is None or _jugador_inhabilitado(jugador):
                 invalidos.append(valor)
 
     return Response({'invalidos': invalidos}, status=200)
 
 
 def _listar_jugadores(request):
-    queryset = Jugador.objects.all()
+    queryset = Jugador.objects.prefetch_related('sanciones').all()
 
     juego = request.query_params.get('juego', '').strip()
     if juego:
@@ -227,3 +252,87 @@ def detalle_jugador(request, identificador):
             return error_json(404, 'No encontrado', 'Jugador no encontrado.')
         return Response(serializar_jugador(jugador), status=200)
     return _actualizar_jugador(request, identificador)
+
+
+@requiere_jwt(roles_permitidos=('ORGANIZADOR', 'ARBITRO'))
+def _aplicar_sancion(request, identificador):
+    jugador = _buscar_jugador(identificador)
+    if jugador is None:
+        return error_json(404, 'No encontrado', 'Jugador no encontrado.')
+
+    payload = request.data if isinstance(request.data, dict) else {}
+    motivo = payload.get('motivo')
+    severidad = payload.get('severidad', 'ALTA')
+
+    if not isinstance(motivo, str) or not motivo.strip():
+        return error_json(400, 'Solicitud invalida', 'El campo motivo es obligatorio.')
+
+    if not isinstance(severidad, str) or severidad.strip().upper() not in SEVERIDADES_VALIDAS:
+        return error_json(
+            400,
+            'Solicitud invalida',
+            'La severidad debe ser BAJA, MEDIA, ALTA o PERMANENTE.',
+        )
+
+    sancion = SancionAnticheat.objects.create(
+        jugador=jugador,
+        motivo=motivo.strip(),
+        severidad=severidad.strip().upper(),
+        activa=True,
+    )
+
+    notificacion = notificar_evento_express(
+        'SANCION_ANTICHEAT',
+        {
+            'accion': 'APLICADA',
+            'jugadorId': str(jugador.id),
+            'gamerTag': jugador.gamer_tag,
+            'sancionId': str(sancion.id),
+            'motivo': sancion.motivo,
+            'severidad': sancion.severidad,
+        },
+    )
+
+    respuesta = serializar_sancion(sancion)
+    respuesta['notificacionExpress'] = notificacion
+    return Response(respuesta, status=201)
+
+
+@requiere_jwt(roles_permitidos=('ORGANIZADOR', 'ARBITRO'))
+def _levantar_sanciones(request, identificador):
+    jugador = _buscar_jugador(identificador)
+    if jugador is None:
+        return error_json(404, 'No encontrado', 'Jugador no encontrado.')
+
+    ahora = timezone.now()
+    cantidad = jugador.sanciones.filter(activa=True).update(
+        activa=False,
+        levantada_en=ahora,
+    )
+
+    notificacion = notificar_evento_express(
+        'SANCION_ANTICHEAT',
+        {
+            'accion': 'LEVANTADA',
+            'jugadorId': str(jugador.id),
+            'gamerTag': jugador.gamer_tag,
+            'sancionesLevantadas': cantidad,
+        },
+    )
+
+    return Response(
+        {
+            'jugadorId': str(jugador.id),
+            'sancionesLevantadas': cantidad,
+            'habilitado': jugador.verificado,
+            'notificacionExpress': notificacion,
+        },
+        status=200,
+    )
+
+
+@api_view(['POST', 'DELETE'])
+def sanciones_jugador(request, identificador):
+    if request.method == 'POST':
+        return _aplicar_sancion(request, identificador)
+    return _levantar_sanciones(request, identificador)

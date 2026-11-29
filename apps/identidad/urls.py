@@ -14,6 +14,11 @@ urlpatterns = [
         name='jugadores-coleccion',
     ),
     re_path(
+        r'^api/jugadores/(?P<identificador>[^/]+)/sanciones/?$',
+        views.sanciones_jugador,
+        name='jugadores-sanciones',
+    ),
+    re_path(
         r'^api/jugadores/(?P<identificador>[^/]+)/?$',
         views.detalle_jugador,
         name='jugadores-detalle',
