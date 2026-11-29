@@ -76,7 +76,3 @@ def obtener_evidencia(request, evidencia_id):
         return no_encontrada()
     return Response(serializar(evidencia), status=200)
 
-
-@api_view(['GET'])
-def detalle_evidencia(request, evidencia_id):
-    return obtener_evidencia(request, evidencia_id)
