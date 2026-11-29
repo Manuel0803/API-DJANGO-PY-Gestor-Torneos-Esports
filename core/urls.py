@@ -11,4 +11,5 @@ urlpatterns = [
         name='estado-simulador',
     ),
     re_path(r'^', include('apps.identidad.urls')),
+    re_path(r'^', include('apps.evidencias.urls')),
 ]
