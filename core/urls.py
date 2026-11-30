@@ -1,4 +1,4 @@
-from django.urls import re_path
+from django.urls import include, re_path
 
 from core import views as core_views
 
@@ -10,4 +10,6 @@ urlpatterns = [
         core_views.estado_simulador,
         name='estado-simulador',
     ),
+    re_path(r'^', include('apps.identidad.urls')),
+    re_path(r'^', include('apps.evidencias.urls')),
 ]
