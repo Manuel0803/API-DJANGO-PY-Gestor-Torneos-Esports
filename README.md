@@ -163,6 +163,8 @@ Solo necesitás **Docker Desktop** abierto y corriendo:
 
 El `Dockerfile` ejecuta `python manage.py migrate --noinput` automáticamente y levanta `daphne` en `http://localhost:8000`. Para ver logs: `docker compose logs -f`. Para apagarlo: `docker compose down`.
 
+> Si corrés Django dentro de Docker y la API de Express corre directamente en tu máquina (fuera de Docker), configurá `EXPRESS_SERVICE_URL=http://host.docker.internal:3000` en `.env` para que las notificaciones Django → Express lleguen al host.
+
 ---
 
 ## 3. Variables de Entorno (`.env`) y Secretos Compartidos con Express
@@ -199,7 +201,7 @@ Con el entorno virtual activado (funciona igual en Windows, macOS y Linux):
 ```bash
 python manage.py test core apps.identidad apps.evidencias -v 2
 ```
-Debe finalizar con `Ran 58 tests ... OK`. No necesita tener Express levantado ni Docker corriendo.
+Debe finalizar con `Ran 59 tests ... OK`. No necesita tener Express levantado ni Docker corriendo.
 
 ---
 
