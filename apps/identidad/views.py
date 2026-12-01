@@ -137,17 +137,17 @@ def _crear_jugador(request):
     verificado = payload.get('verificado', True)
     id_opcional = payload.get('id')
 
-    if not isinstance(gamer_tag, str) or not gamer_tag.strip():
-        return error_json(400, 'Solicitud invalida', 'El campo gamerTag es obligatorio.')
+    if not isinstance(gamer_tag, str) or not gamer_tag.strip() or len(gamer_tag.strip()) > 64:
+        return error_json(400, 'Solicitud invalida', 'El campo gamerTag es obligatorio (maximo 64 caracteres).')
 
-    if not isinstance(juego, str) or not juego.strip():
-        return error_json(400, 'Solicitud invalida', 'El campo juego es obligatorio.')
+    if not isinstance(juego, str) or not juego.strip() or len(juego.strip()) > 64:
+        return error_json(400, 'Solicitud invalida', 'El campo juego es obligatorio (maximo 64 caracteres).')
 
-    if not isinstance(region, str) or not region.strip():
-        return error_json(400, 'Solicitud invalida', 'El campo region debe ser texto.')
+    if not isinstance(region, str) or not region.strip() or len(region.strip()) > 32:
+        return error_json(400, 'Solicitud invalida', 'El campo region debe ser texto (maximo 32 caracteres).')
 
-    if not isinstance(rango, str) or not rango.strip():
-        return error_json(400, 'Solicitud invalida', 'El campo rango debe ser texto.')
+    if not isinstance(rango, str) or not rango.strip() or len(rango.strip()) > 64:
+        return error_json(400, 'Solicitud invalida', 'El campo rango debe ser texto (maximo 64 caracteres).')
 
     if not isinstance(verificado, bool):
         return error_json(400, 'Solicitud invalida', 'El campo verificado debe ser booleano.')
@@ -197,8 +197,8 @@ def _actualizar_jugador(request, identificador):
 
     if 'gamerTag' in payload:
         nuevo_tag = payload['gamerTag']
-        if not isinstance(nuevo_tag, str) or not nuevo_tag.strip():
-            return error_json(400, 'Solicitud invalida', 'El campo gamerTag debe ser texto no vacio.')
+        if not isinstance(nuevo_tag, str) or not nuevo_tag.strip() or len(nuevo_tag.strip()) > 64:
+            return error_json(400, 'Solicitud invalida', 'El campo gamerTag debe ser texto no vacio (maximo 64 caracteres).')
         nuevo_tag_limpio = nuevo_tag.strip()
         if Jugador.objects.filter(gamer_tag__iexact=nuevo_tag_limpio).exclude(id=jugador.id).exists():
             return error_json(409, 'Conflicto', 'Ya existe otro jugador con ese gamerTag.')
@@ -207,22 +207,22 @@ def _actualizar_jugador(request, identificador):
 
     if 'juego' in payload:
         nuevo_juego = payload['juego']
-        if not isinstance(nuevo_juego, str) or not nuevo_juego.strip():
-            return error_json(400, 'Solicitud invalida', 'El campo juego debe ser texto no vacio.')
+        if not isinstance(nuevo_juego, str) or not nuevo_juego.strip() or len(nuevo_juego.strip()) > 64:
+            return error_json(400, 'Solicitud invalida', 'El campo juego debe ser texto no vacio (maximo 64 caracteres).')
         jugador.juego = nuevo_juego.strip()
         campos_actualizados.append('juego')
 
     if 'region' in payload:
         nueva_region = payload['region']
-        if not isinstance(nueva_region, str) or not nueva_region.strip():
-            return error_json(400, 'Solicitud invalida', 'El campo region debe ser texto no vacio.')
+        if not isinstance(nueva_region, str) or not nueva_region.strip() or len(nueva_region.strip()) > 32:
+            return error_json(400, 'Solicitud invalida', 'El campo region debe ser texto no vacio (maximo 32 caracteres).')
         jugador.region = nueva_region.strip()
         campos_actualizados.append('region')
 
     if 'rango' in payload:
         nuevo_rango = payload['rango']
-        if not isinstance(nuevo_rango, str) or not nuevo_rango.strip():
-            return error_json(400, 'Solicitud invalida', 'El campo rango debe ser texto no vacio.')
+        if not isinstance(nuevo_rango, str) or not nuevo_rango.strip() or len(nuevo_rango.strip()) > 64:
+            return error_json(400, 'Solicitud invalida', 'El campo rango debe ser texto no vacio (maximo 64 caracteres).')
         jugador.rango = nuevo_rango.strip()
         campos_actualizados.append('rango')
 
@@ -260,8 +260,8 @@ def _aplicar_sancion(request, identificador):
     motivo = payload.get('motivo')
     severidad = payload.get('severidad', 'ALTA')
 
-    if not isinstance(motivo, str) or not motivo.strip():
-        return error_json(400, 'Solicitud invalida', 'El campo motivo es obligatorio.')
+    if not isinstance(motivo, str) or not motivo.strip() or len(motivo.strip()) > 255:
+        return error_json(400, 'Solicitud invalida', 'El campo motivo es obligatorio (maximo 255 caracteres).')
 
     if not isinstance(severidad, str) or severidad.strip().upper() not in SEVERIDADES_VALIDAS:
         return error_json(

@@ -1,3 +1,4 @@
+
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 import uuid
@@ -345,3 +346,53 @@ class SancionesAnticheatBloque3Test(TestCase):
             HTTP_AUTHORIZATION=f'Bearer {self.token_arbitro}',
         )
         self.assertEqual(inexistente.status_code, 404)
+
+    def test_rechaza_textos_que_superan_longitud_maxima(self):
+        alta_larga = self.client.post(
+            '/api/jugadores',
+            data={'gamerTag': 'A' * 65, 'juego': 'Valorant'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_organizador}',
+        )
+        self.assertEqual(alta_larga.status_code, 400)
+
+        patch_largo = self.client.patch(
+            f'/api/jugadores/{self.jugador.id}',
+            data={'region': 'R' * 33},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_organizador}',
+        )
+        self.assertEqual(patch_largo.status_code, 400)
+
+        sancion_larga = self.client.post(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            data={'motivo': 'M' * 256, 'severidad': 'ALTA'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_arbitro}',
+        )
+        self.assertEqual(sancion_larga.status_code, 400)
+
+    def test_rechaza_textos_que_superan_longitud_maxima(self):
+        alta_larga = self.client.post(
+            '/api/jugadores',
+            data={'gamerTag': 'A' * 65, 'juego': 'Valorant'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_organizador}',
+        )
+        self.assertEqual(alta_larga.status_code, 400)
+
+        patch_largo = self.client.patch(
+            f'/api/jugadores/{self.jugador.id}',
+            data={'region': 'R' * 33},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_organizador}',
+        )
+        self.assertEqual(patch_largo.status_code, 400)
+
+        sancion_larga = self.client.post(
+            f'/api/jugadores/{self.jugador.id}/sanciones',
+            data={'motivo': 'M' * 256, 'severidad': 'ALTA'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {self.token_arbitro}',
+        )
+        self.assertEqual(sancion_larga.status_code, 400)
