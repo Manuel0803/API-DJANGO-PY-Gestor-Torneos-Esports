@@ -1,4 +1,3 @@
-import time
 import uuid
 
 from django.db import IntegrityError
@@ -9,7 +8,7 @@ from rest_framework.response import Response
 from apps.identidad.models import Jugador, SancionAnticheat
 from core.auth import error_json, requiere_jwt, requiere_token_servicio
 from core.express_client import notificar_evento_express
-from core.simulador import LATENCIA_TIMEOUT_POR_DEFECTO_MS, evaluar_simulacion
+from core.simulador import evaluar_simulacion
 from core.ws import emitir_evento_ws
 
 SEVERIDADES_VALIDAS = {'BAJA', 'MEDIA', 'ALTA', 'PERMANENTE'}
@@ -86,10 +85,6 @@ def verificar_identidad(request):
             continue
 
         valor = item.strip()
-        if valor.upper() == 'TIMEOUT':
-            time.sleep(LATENCIA_TIMEOUT_POR_DEFECTO_MS / 1000.0)
-            continue
-
         uuid_valido = _parsear_uuid(valor)
         if uuid_valido is not None:
             jugador = Jugador.objects.filter(id=uuid_valido).first()
